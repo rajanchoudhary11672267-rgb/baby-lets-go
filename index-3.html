@@ -1,0 +1,521 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="description" content="Your personal dashboard for expenses, gym, study, time and habits.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Baby lets Go">
+  <title>Baby lets Go</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar" id="sidebar">
+    <h2 class="logo">Baby lets Go.</h2>
+    <p class="menu-heading">MENU</p>
+
+    <nav>
+      <a href="#dashboard" class="nav-link active" data-page="dashboard">Dashboard</a>
+      <a href="#expenses" class="nav-link" data-page="expenses">Expenses</a>
+      <a href="#gym" class="nav-link" data-page="gym">Gym</a>
+      <a href="#study" class="nav-link" data-page="study">Study Tracker</a>
+      <a href="#time" class="nav-link" data-page="time">Time Tracker</a>
+      <a href="#habits" class="nav-link" data-page="habits">Habits</a>
+      <a href="#analytics" class="nav-link" data-page="analytics">Analytics</a>
+      <a href="#backup" class="nav-link" data-page="backup">Backup &amp; Data</a>
+    </nav>
+
+    <div class="sidebar-footer">Your life. Your progress.</div>
+  </aside>
+
+  <div class="overlay" id="overlay"></div>
+
+  <main class="main-content">
+
+    <header class="topbar">
+      <button class="menu-toggle" id="menuToggle">☰</button>
+      <h2 id="pageTitle">Dashboard</h2>
+      <span>My Personal Space</span>
+    </header>
+
+    <!-- DASHBOARD -->
+    <section class="page active-page" id="dashboard">
+
+      <div class="welcome">
+        <h1>Welcome back!</h1>
+        <p>Make today count. Track your progress.</p>
+      </div>
+
+
+      <!-- ACCOUNT / CLOUD LOGIN -->
+      <div class="panel" id="accountPanel">
+        <div class="panel-heading">
+          <h2>Account &amp; Cloud Access</h2>
+          <span id="accountState" class="muted">Checking connection...</span>
+        </div>
+
+        <p id="accountMessage" class="backup-help" role="status" aria-live="polite">
+          Sign in or create an account to prepare cloud sync.
+        </p>
+
+        <div id="authForms">
+          <form id="signInForm" class="form-grid">
+            <div class="form-group">
+              <label for="loginEmail">Email</label>
+              <input id="loginEmail" type="email" autocomplete="email"
+                placeholder="you@example.com" required>
+            </div>
+            <div class="form-group">
+              <label for="loginPassword">Password</label>
+              <input id="loginPassword" type="password"
+                autocomplete="current-password" minlength="6" required>
+            </div>
+            <button class="primary-btn" type="submit">Log In</button>
+          </form>
+
+          <div style="height: 12px;"></div>
+
+          <form id="signUpForm" class="form-grid">
+            <div class="form-group">
+              <label for="signupEmail">Create account email</label>
+              <input id="signupEmail" type="email" autocomplete="email"
+                placeholder="you@example.com" required>
+            </div>
+            <div class="form-group">
+              <label for="signupPassword">Create password</label>
+              <input id="signupPassword" type="password"
+                autocomplete="new-password" minlength="6"
+                placeholder="At least 6 characters" required>
+            </div>
+            <button class="primary-btn" type="submit">Create Account</button>
+          </form>
+        </div>
+
+        <div id="signedInArea" hidden>
+          <p>Signed in as <strong id="signedInEmail"></strong></p>
+          <p id="cloudSyncStatus" class="backup-help" role="status" aria-live="polite">
+            Preparing cloud sync...
+          </p>
+          <button class="primary-btn" id="cloudSyncButton" type="button">Sync Now</button>
+          <button class="primary-btn" id="signOutButton" type="button">Log Out</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat-card">
+          <p>Today's Expenses</p>
+          <h2 id="dashExpenses">₹0</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Study Today</p>
+          <h2 id="dashStudy">0 hrs</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Gym Status</p>
+          <h2 id="dashboardGymStatus">Pending</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Time Tracked Today</p>
+          <h2 id="dashTime">0 hrs</h2>
+        </div>
+      </div>
+
+      <div class="dashboard-grid">
+        <div class="panel">
+          <div class="panel-heading">
+            <h2>Today's habits</h2>
+            <a href="#habits" data-page-link="habits">View habits</a>
+          </div>
+          <div id="dashboardHabits" class="dashboard-habits"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <h2>Recent activity</h2>
+          </div>
+          <div id="dashboardActivity" class="activity-list"></div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- EXPENSE TRACKER -->
+    <section class="page" id="expenses">
+
+      <div class="welcome">
+        <h1>Expense Tracker</h1>
+        <p>Keep track of where your money goes.</p>
+      </div>
+
+      <div class="expense-summary">
+        <div class="stat-card">
+          <p>Today's Spending</p>
+          <h2 id="todayTotal">₹0</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>This Month</p>
+          <h2 id="monthTotal">₹0</h2>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Add New Expense</h2>
+
+        <form id="expenseForm" class="form-grid">
+
+          <div class="form-group">
+            <label for="expenseAmount">Amount (₹)</label>
+            <input type="number" id="expenseAmount"
+              min="0.01" step="0.01"
+              placeholder="Enter amount" required>
+          </div>
+
+          <div class="form-group">
+            <label for="expenseCategory">Category</label>
+            <select id="expenseCategory" required>
+              <option value="">Select category</option>
+              <option>Food & Drinks</option>
+              <option>Transport</option>
+              <option>Shopping</option>
+              <option>College</option>
+              <option>Gym</option>
+              <option>Entertainment</option>
+              <option>Bills</option>
+              <option>Other</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="expenseDescription">Description</label>
+            <input type="text" id="expenseDescription"
+              placeholder="Example: Lunch at college" required>
+          </div>
+
+          <div class="form-group">
+            <label for="expenseDate">Date</label>
+            <input type="date" id="expenseDate" required>
+          </div>
+
+          <button class="primary-btn" type="submit">
+            + Add Expense
+          </button>
+
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Expense History</h2>
+        <div id="expenseList" class="record-list"></div>
+      </div>
+
+    </section>
+
+    <!-- GYM TRACKER -->
+    <section class="page" id="gym">
+
+      <div class="welcome">
+        <h1>Gym Tracker</h1>
+        <p>Log your training and monitor your consistency.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Log Your Workout</h2>
+
+        <form id="gymForm" class="form-grid">
+
+          <div class="form-group">
+            <label for="gymDate">Workout Date</label>
+            <input type="date" id="gymDate" required>
+          </div>
+
+          <div class="form-group">
+            <label for="gymMuscle">Muscle Group</label>
+            <select id="gymMuscle" required>
+              <option value="">Select muscle group</option>
+              <option>Chest</option>
+              <option>Back</option>
+              <option>Shoulders</option>
+              <option>Arms</option>
+              <option>Legs</option>
+              <option>Abs</option>
+              <option>Full Body</option>
+              <option>Cardio</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="gymExercise">Exercise Name</label>
+            <select id="gymExercise" required>
+              <option value="">Select muscle group first</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="gymSets">Sets</label>
+            <input type="number" id="gymSets" min="1" required>
+          </div>
+
+          <div class="form-group">
+            <label for="gymReps">Reps</label>
+            <input type="number" id="gymReps" min="1" required>
+          </div>
+
+          <div class="form-group">
+            <label for="gymWeight">Weight (kg)</label>
+            <input type="number" id="gymWeight" min="0" step="0.5" required>
+          </div>
+
+          <button class="primary-btn" type="submit">
+            + Add Workout
+          </button>
+
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Workout History</h2>
+        <div id="gymList" class="record-list"></div>
+      </div>
+
+    </section>
+
+    <!-- STUDY TRACKER -->
+    <section class="page" id="study">
+
+      <div class="welcome">
+        <h1>Study Tracker</h1>
+        <p>Record focused study sessions.</p>
+      </div>
+
+      <div class="stats two-stats">
+        <div class="stat-card">
+          <p>Study Today</p>
+          <h2 id="studyTodayTotal">0 hrs</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Total Study Time</p>
+          <h2 id="studyAllTotal">0 hrs</h2>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Add Study Session</h2>
+
+        <form id="studyForm" class="form-grid">
+
+          <div class="form-group">
+            <label for="studySubject">Subject</label>
+            <input id="studySubject" type="text"
+              placeholder="e.g. DSA / Mathematics" required>
+          </div>
+
+          <div class="form-group">
+            <label for="studyDate">Date</label>
+            <input id="studyDate" type="date" required>
+          </div>
+
+          <div class="form-group">
+            <label for="studyMinutes">Duration (minutes)</label>
+            <input id="studyMinutes" type="number"
+              min="1" placeholder="60" required>
+          </div>
+
+          <div class="form-group">
+            <label for="studyNote">Notes (optional)</label>
+            <input id="studyNote" type="text"
+              placeholder="What did you study?">
+          </div>
+
+          <button class="primary-btn" type="submit">
+            + Save Study Session
+          </button>
+
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Study History</h2>
+        <div id="studyList" class="record-list"></div>
+      </div>
+
+    </section>
+
+    <!-- TIME TRACKER -->
+    <section class="page" id="time">
+
+      <div class="welcome">
+        <h1>Time Tracker</h1>
+        <p>Log how you spent your time. Enter duration in minutes.</p>
+      </div>
+
+      <div class="stats two-stats">
+        <div class="stat-card">
+          <p>Tracked Today</p>
+          <h2 id="timeTodayTotal">0 hrs</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Total Tracked</p>
+          <h2 id="timeAllTotal">0 hrs</h2>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Log an Activity</h2>
+
+        <form id="timeForm" class="form-grid">
+
+          <div class="form-group">
+            <label for="timeActivity">Activity</label>
+            <input id="timeActivity" type="text"
+              placeholder="e.g. Coding, Gym, Travel" required>
+          </div>
+
+          <div class="form-group">
+            <label for="timeDate">Date</label>
+            <input id="timeDate" type="date" required>
+          </div>
+
+          <div class="form-group">
+            <label for="timeMinutes">Duration (minutes)</label>
+            <input id="timeMinutes" type="number"
+              min="1" placeholder="45" required>
+          </div>
+
+          <button class="primary-btn" type="submit">
+            + Save Activity
+          </button>
+
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Time History</h2>
+        <div id="timeList" class="record-list"></div>
+      </div>
+
+    </section>
+
+    <!-- HABIT TRACKER -->
+    <section class="page" id="habits">
+
+      <div class="welcome">
+        <h1>Habit Tracker</h1>
+        <p>Build consistency by checking off today's habits.</p>
+      </div>
+
+      <div class="panel">
+        <div class="panel-heading">
+          <h2>Today's Habits</h2>
+          <span id="habitProgress" class="muted">0 of 0 completed</span>
+        </div>
+
+        <div id="habitList" class="habit-list"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Add a Habit</h2>
+
+        <form id="habitForm" class="inline-form">
+          <input id="habitName" type="text"
+            placeholder="e.g. Read 20 minutes"
+            maxlength="60" required>
+
+          <button class="primary-btn" type="submit">
+            Add Habit
+          </button>
+        </form>
+      </div>
+
+    </section>
+
+    <!-- ANALYTICS -->
+    <section class="page" id="analytics">
+
+      <div class="welcome">
+        <h1>Analytics</h1>
+        <p>A quick overview of your recorded progress.</p>
+      </div>
+
+      <div class="stats">
+
+        <div class="stat-card">
+          <p>Expenses This Month</p>
+          <h2 id="analyticsExpenses">₹0</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Workouts Logged</p>
+          <h2 id="analyticsWorkouts">0</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Total Study</p>
+          <h2 id="analyticsStudy">0 hrs</h2>
+        </div>
+
+        <div class="stat-card">
+          <p>Total Time Tracked</p>
+          <h2 id="analyticsTime">0 hrs</h2>
+        </div>
+
+      </div>
+
+      <div class="panel">
+        <h2>Spending by Category (This Month)</h2>
+        <div id="categoryAnalytics" class="category-analytics"></div>
+      </div>
+
+    </section>
+
+    <!-- BACKUP & DATA -->
+    <section class="page" id="backup">
+      <div class="welcome">
+        <h1>Backup &amp; Data</h1>
+        <p>Keep a copy of your records and restore them when needed.</p>
+      </div>
+      <div class="panel backup-panel">
+        <h2>Export your data</h2>
+        <p class="backup-help">Download a backup containing expenses, workouts, study sessions, time entries, habits, and habit checkmarks.</p>
+        <button class="primary-btn backup-button" id="exportBackup" type="button">Download Backup</button>
+      </div>
+      <div class="panel backup-panel">
+        <h2>Restore your data</h2>
+        <p class="backup-help">Choose a backup JSON file created by this app. Restoring replaces the records currently stored in this browser.</p>
+        <label class="backup-file-label" for="backupFile">Choose backup file</label>
+        <input id="backupFile" type="file" accept=".json,application/json">
+        <button class="primary-btn backup-button" id="importBackup" type="button">Restore Backup</button>
+        <p id="backupStatus" class="backup-help" role="status" aria-live="polite"></p>
+      </div>
+      <div class="panel backup-panel">
+        <h2>Important</h2>
+        <p class="backup-help">Your records are stored in this browser on this device. Export a backup regularly and keep the file somewhere safe. Clearing browser data or using another browser/device can make local records unavailable.</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- Supabase JavaScript library -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<!-- Supabase configuration -->
+<script src="supabase-config.js"></script>
+
+<!-- Main application -->
+<script src="app.js"></script>
+</body>
+</html>

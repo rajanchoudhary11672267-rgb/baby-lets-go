@@ -84,6 +84,7 @@ function loadData(key, fallback = []) {
 function saveData(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    queueCloudSync(key, value);
     return true;
   } catch (error) {
     console.error(`Could not save ${key}:`, error);
@@ -1021,4 +1022,571 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
       .then(registration => console.log("PWA service worker registered:", registration.scope))
       .catch(error => console.error("PWA service worker registration failed:", error));
   });
+}
+
+/* =========================================
+   SUPABASE ACCOUNT AUTHENTICATION
+   This section handles login only.
+   It does not change or sync local records.
+========================================= */
+
+(function initializeAccountAuthentication() {
+  const accountState = document.getElementById("accountState");
+  const accountMessage = document.getElementById("accountMessage");
+  const authForms = document.getElementById("authForms");
+  const signedInArea = document.getElementById("signedInArea");
+  const signedInEmail = document.getElementById("signedInEmail");
+  const signInForm = document.getElementById("signInForm");
+  const signUpForm = document.getElementById("signUpForm");
+  const signOutButton = document.getElementById("signOutButton");
+
+  function showMessage(message) {
+    if (accountMessage) accountMessage.textContent = message;
+  }
+
+  function showSignedOut(message) {
+    if (accountState) accountState.textContent = "Not logged in";
+    if (authForms) authForms.hidden = false;
+    if (signedInArea) signedInArea.hidden = true;
+    if (signedInEmail) signedInEmail.textContent = "";
+    if (message) showMessage(message);
+  }
+
+  function showSignedIn(user) {
+    if (accountState) accountState.textContent = "Connected";
+    if (authForms) authForms.hidden = true;
+    if (signedInArea) signedInArea.hidden = false;
+    if (signedInEmail) {
+      signedInEmail.textContent = user.email || "Signed-in user";
+    }
+
+    showMessage(
+      "Your account is connected. Your existing records are still stored locally on this device."
+    );
+  }
+
+  if (
+    !window.supabase ||
+    typeof supabaseClient === "undefined" ||
+    !supabaseClient?.auth
+  ) {
+    showSignedOut(
+      "Supabase could not be loaded. Check your internet connection and supabase-config.js."
+    );
+
+    if (accountState) {
+      accountState.textContent = "Connection unavailable";
+    }
+
+    console.error("Supabase client is unavailable.");
+    return;
+  }
+
+  // LOGIN
+  signInForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    const submitButton = signInForm.querySelector('button[type="submit"]');
+
+    submitButton.disabled = true;
+    submitButton.textContent = "Logging in...";
+    showMessage("Signing in...");
+
+    try {
+      const { data, error } =
+        await supabaseClient.auth.signInWithPassword({
+          email,
+          password
+        });
+
+      if (error) throw error;
+
+      showSignedIn(data.user);
+      signInForm.reset();
+
+    } catch (error) {
+      console.error("Login failed:", error);
+      showMessage(
+        error.message || "Login failed. Check your email and password."
+      );
+
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = "Log In";
+    }
+  });
+
+  // CREATE ACCOUNT
+  signUpForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = document.getElementById("signupEmail").value.trim();
+    const password = document.getElementById("signupPassword").value;
+
+    const submitButton = signUpForm.querySelector('button[type="submit"]');
+
+    submitButton.disabled = true;
+    submitButton.textContent = "Creating account...";
+    showMessage("Creating your account...");
+
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${location.origin}${location.pathname}`
+        }
+      });
+
+      if (error) throw error;
+
+      signUpForm.reset();
+
+      if (data.session && data.user) {
+        showSignedIn(data.user);
+      } else {
+        showMessage(
+          "Account created. Check your email and click the confirmation link, then return to this app and log in."
+        );
+      }
+
+    } catch (error) {
+      console.error("Account creation failed:", error);
+      showMessage(
+        error.message || "Could not create account. Please try again."
+      );
+
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = "Create Account";
+    }
+  });
+
+  // LOG OUT
+  signOutButton?.addEventListener("click", async () => {
+    signOutButton.disabled = true;
+    showMessage("Logging out...");
+
+    try {
+      const { error } = await supabaseClient.auth.signOut();
+
+      if (error) throw error;
+
+      showSignedOut(
+        "You are logged out. Your local records have not been changed."
+      );
+
+    } catch (error) {
+      console.error("Logout failed:", error);
+      showMessage(error.message || "Could not log out.");
+
+    } finally {
+      signOutButton.disabled = false;
+    }
+  });
+
+  // CHECK LOGIN STATUS
+  supabaseClient.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) {
+      showSignedIn(session.user);
+    } else {
+      showSignedOut(
+        "Sign in or create an account to prepare cloud sync."
+      );
+    }
+  });
+
+  // CHECK EXISTING SESSION
+  supabaseClient.auth.getSession()
+    .then(({ data, error }) => {
+      if (error) throw error;
+
+      if (data.session?.user) {
+        showSignedIn(data.session.user);
+      } else {
+        showSignedOut(
+          "Sign in or create an account to prepare cloud sync."
+        );
+      }
+    })
+    .catch(error => {
+      console.error("Could not check Supabase session:", error);
+
+      showSignedOut(
+        "Could not check your account session. Refresh the page and try again."
+      );
+    });
+
+})();
+
+/* =========================================
+   BABY LETS GO - CLOUD DATA SYNC
+   Local storage remains the offline-first copy.
+========================================= */
+
+(function initializeCloudDataSync() {
+  const syncStatus = document.getElementById("cloudSyncStatus");
+  const syncButton = document.getElementById("cloudSyncButton");
+
+  const state = window.__babyLetsGoCloudSync = {
+    user: null,
+    ready: false,
+    busy: false,
+    timer: null,
+    pending: new Set(),
+    startPromise: null,
+    activeUserId: null
+  };
+
+  const pendingStorageKey = userId => `babyLetsGoPendingSync:${userId}`;
+  const initializedStorageKey = userId => `babyLetsGoCloudInitialized:${userId}`;
+
+  function setStatus(message) {
+    if (syncStatus) syncStatus.textContent = message;
+  }
+
+  function readPending(userId) {
+    try {
+      const value = JSON.parse(localStorage.getItem(pendingStorageKey(userId)) || "[]");
+      return Array.isArray(value) ? value.filter(key => backupKeys.includes(key)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function writePending(userId, keys) {
+    localStorage.setItem(pendingStorageKey(userId), JSON.stringify([...new Set(keys)]));
+  }
+
+  function markPending(userId, key) {
+    const keys = new Set(readPending(userId));
+    keys.add(key);
+    writePending(userId, [...keys]);
+  }
+
+  function clearPending(userId, keys) {
+    const remaining = readPending(userId).filter(key => !keys.includes(key));
+    writePending(userId, remaining);
+  }
+
+  function getCurrentLocalValue(key) {
+    const fallback = key === STORAGE.habitChecks ? {} : [];
+    return loadData(key, fallback);
+  }
+
+  function mergeArrayData(cloudValue, localValue) {
+    const combined = new Map();
+
+    for (const item of [
+      ...(Array.isArray(cloudValue) ? cloudValue : []),
+      ...(Array.isArray(localValue) ? localValue : [])
+    ]) {
+      if (item && item.id !== undefined && item.id !== null) {
+        combined.set(String(item.id), item);
+      }
+    }
+
+    return [...combined.values()];
+  }
+
+  function mergeHabitChecks(cloudValue, localValue) {
+    const result = {};
+
+    const sources = [cloudValue, localValue];
+
+    for (const source of sources) {
+      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+
+      for (const [date, checks] of Object.entries(source)) {
+        if (!checks || typeof checks !== "object" || Array.isArray(checks)) continue;
+        result[date] = { ...(result[date] || {}), ...checks };
+      }
+    }
+
+    return result;
+  }
+
+  function mergeValues(key, cloudValue, localValue) {
+    return key === STORAGE.habitChecks
+      ? mergeHabitChecks(cloudValue, localValue)
+      : mergeArrayData(cloudValue, localValue);
+  }
+
+  function setInMemoryValue(key, value) {
+    if (key === STORAGE.expenses) expenses = value;
+    else if (key === STORAGE.workouts) workouts = value;
+    else if (key === STORAGE.study) studySessions = value;
+    else if (key === STORAGE.time) timeEntries = value;
+    else if (key === STORAGE.habits) habits = value;
+    else if (key === STORAGE.habitChecks) habitChecks = value;
+  }
+
+  function writeLocalValue(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+    setInMemoryValue(key, value);
+  }
+
+  async function fetchCloudRows(userId) {
+    const { data, error } = await supabaseClient
+      .from("user_app_data")
+      .select("data_key, data")
+      .eq("user_id", userId);
+
+    if (error) throw error;
+
+    return new Map((data || []).map(row => [row.data_key, row.data]));
+  }
+
+  async function uploadKeys(userId, keys) {
+    if (!keys.length) return;
+
+    const rows = keys.map(key => ({
+      user_id: userId,
+      data_key: key,
+      data: getCurrentLocalValue(key),
+      updated_at: new Date().toISOString()
+    }));
+
+    const { error } = await supabaseClient
+      .from("user_app_data")
+      .upsert(rows, { onConflict: "user_id,data_key" });
+
+    if (error) throw error;
+  }
+
+  async function synchronizeAccount(user) {
+    if (!user?.id) return;
+
+    if (state.busy) {
+      setStatus("A sync is already running. Please wait...");
+      return;
+    }
+
+    state.busy = true;
+    state.user = user;
+    setStatus("Checking cloud records...");
+
+    try {
+      const cloudRows = await fetchCloudRows(user.id);
+
+      const isFirstSyncOnThisDevice =
+        localStorage.getItem(initializedStorageKey(user.id)) !== "yes";
+
+      const pendingKeys = new Set(readPending(user.id));
+      const keysToUpload = [];
+
+      for (const key of backupKeys) {
+        const localValue = getCurrentLocalValue(key);
+        const cloudExists = cloudRows.has(key);
+        const cloudValue = cloudRows.get(key);
+
+        const shouldMerge = isFirstSyncOnThisDevice || pendingKeys.has(key);
+
+        let nextValue;
+
+        if (shouldMerge && cloudExists) {
+          nextValue = mergeValues(key, cloudValue, localValue);
+          keysToUpload.push(key);
+        } else if (shouldMerge && !cloudExists) {
+          nextValue = localValue;
+          keysToUpload.push(key);
+        } else if (cloudExists) {
+          nextValue = cloudValue;
+        } else {
+          nextValue = localValue;
+          keysToUpload.push(key);
+        }
+
+        writeLocalValue(key, nextValue);
+      }
+
+      if (keysToUpload.length) {
+        await uploadKeys(user.id, [...new Set(keysToUpload)]);
+      }
+
+      localStorage.setItem(initializedStorageKey(user.id), "yes");
+
+      clearPending(user.id, backupKeys);
+      state.pending.clear();
+      state.ready = true;
+
+      renderExpenses();
+      renderWorkouts();
+      renderStudy();
+      renderTime();
+      renderHabits();
+      refreshDashboard();
+
+      const now = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+      setStatus(`Cloud sync complete · Last synced ${now}`);
+
+    } catch (error) {
+      console.error("Cloud sync failed:", error);
+      state.ready = false;
+
+      setStatus(`Sync failed: ${error.message || "Please try again."}`);
+
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function pushPendingChanges() {
+    const user = state.user;
+
+    if (!user || !navigator.onLine || state.busy) return;
+
+    const keys = readPending(user.id);
+
+    if (!keys.length) return;
+
+    state.busy = true;
+    setStatus("Uploading your latest changes...");
+
+    try {
+      await uploadKeys(user.id, keys);
+
+      clearPending(user.id, keys);
+      state.pending.clear();
+
+      const now = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+      setStatus(`All changes synced · ${now}`);
+
+    } catch (error) {
+      console.error("Cloud upload failed:", error);
+
+      setStatus(`Upload failed: ${error.message || "Please try again."}`);
+
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  function queueSync(key) {
+    if (!state.user || !backupKeys.includes(key)) return;
+
+    markPending(state.user.id, key);
+    state.pending.add(key);
+
+    if (!state.ready || !navigator.onLine) {
+      setStatus(
+        navigator.onLine
+          ? "Saved on this device. Cloud sync will start when setup finishes."
+          : "Saved offline. Waiting for an internet connection to sync."
+      );
+
+      return;
+    }
+
+    clearTimeout(state.timer);
+
+    setStatus("Changes saved locally. Syncing...");
+
+    state.timer = setTimeout(pushPendingChanges, 800);
+  }
+
+  window.__babyLetsGoQueueCloudSync = queueSync;
+
+  async function activateUser(user) {
+    if (!user?.id) return;
+
+    if (state.activeUserId === user.id && (state.ready || state.startPromise)) {
+      state.user = user;
+      return state.startPromise;
+    }
+
+    state.user = user;
+    state.activeUserId = user.id;
+    state.ready = false;
+
+    state.startPromise = synchronizeAccount(user);
+
+    try {
+      await state.startPromise;
+    } finally {
+      state.startPromise = null;
+    }
+  }
+
+  syncButton?.addEventListener("click", async () => {
+    if (!state.user) {
+      setStatus("Log in before syncing.");
+      return;
+    }
+
+    syncButton.disabled = true;
+
+    try {
+      await synchronizeAccount(state.user);
+    } finally {
+      syncButton.disabled = false;
+    }
+  });
+
+  window.addEventListener("online", () => {
+    if (state.user) {
+      if (!state.ready) {
+        activateUser(state.user);
+      } else {
+        pushPendingChanges();
+      }
+    }
+  });
+
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (session?.user) {
+      if (
+        event === "SIGNED_IN" ||
+        event === "INITIAL_SESSION" ||
+        !state.activeUserId
+      ) {
+        activateUser(session.user);
+      } else {
+        state.user = session.user;
+      }
+
+    } else if (event === "SIGNED_OUT") {
+      state.user = null;
+      state.activeUserId = null;
+      state.ready = false;
+
+      setStatus("Logged out. Your records remain saved on this device.");
+    }
+  });
+
+  supabaseClient.auth.getSession()
+    .then(({ data, error }) => {
+      if (error) throw error;
+
+      if (data.session?.user) {
+        activateUser(data.session.user);
+      } else {
+        setStatus("Log in to sync records between your devices.");
+      }
+    })
+    .catch(error => {
+      console.error("Could not start cloud sync:", error);
+
+      setStatus(
+        `Could not start cloud sync: ${error.message || "Try refreshing."}`
+      );
+    });
+
+})();
+
+function queueCloudSync(key, value) {
+  if (typeof window.__babyLetsGoQueueCloudSync === "function") {
+    window.__babyLetsGoQueueCloudSync(key, value);
+  }
 }
