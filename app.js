@@ -1,0 +1,1024 @@
+
+"use strict";
+
+/* =========================================
+   BABY LETS GO - MAIN APP
+========================================= */
+
+const STORAGE = {
+  expenses: "babyLetsGoExpenses",
+  workouts: "babyLetsGoWorkouts",
+  study: "babyLetsGoStudySessions",
+  time: "babyLetsGoTimeEntries",
+  habits: "babyLetsGoHabits",
+  habitChecks: "babyLetsGoHabitChecks"
+};
+
+/* =========================================
+   COMMON FUNCTIONS
+========================================= */
+
+function todayString() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function currentMonth() {
+  return todayString().slice(0, 7);
+}
+
+function money(value) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2
+  }).format(Number(value) || 0);
+}
+
+function hours(minutes) {
+  return `${Number(((Number(minutes) || 0) / 60).toFixed(2))} hrs`;
+}
+
+function makeId() {
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[ch]);
+}
+
+function loadData(key, fallback = []) {
+  const raw = localStorage.getItem(key);
+  if (raw === null) return fallback;
+
+  try {
+    const value = JSON.parse(raw);
+
+    if (
+      key === STORAGE.habitChecks
+        ? value && typeof value === "object" && !Array.isArray(value)
+        : Array.isArray(value)
+    ) {
+      return value;
+    }
+
+    localStorage.setItem(`${key}.recovery.${Date.now()}`, raw);
+    console.error(`Invalid data format for ${key}. A recovery copy was attempted.`);
+    return fallback;
+  } catch (error) {
+    try {
+      localStorage.setItem(`${key}.recovery.${Date.now()}`, raw);
+    } catch (_) {}
+
+    console.error(`Could not read ${key}.`, error);
+    return fallback;
+  }
+}
+
+function saveData(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    console.error(`Could not save ${key}:`, error);
+    alert("Could not save your data. Export a backup and check browser storage space.");
+    return false;
+  }
+}
+
+function setDefaultDates() {
+  ["expenseDate", "gymDate", "studyDate", "timeDate"].forEach(id => {
+    const element = document.getElementById(id);
+    if (element && !element.value) element.value = todayString();
+  });
+}
+
+function sum(items, field) {
+  return items.reduce(
+    (total, item) => total + (Number(item[field]) || 0),
+    0
+  );
+}
+
+function removeById(collection, key, id, render) {
+  const index = collection.findIndex(
+    item => String(item.id) === String(id)
+  );
+
+  if (index === -1) return;
+
+  const removed = collection.splice(index, 1)[0];
+
+  if (!saveData(key, collection)) {
+    collection.splice(index, 0, removed);
+    return;
+  }
+
+  render();
+  refreshDashboard();
+}
+
+/* =========================================
+   LOAD DATA
+========================================= */
+
+let expenses = loadData(STORAGE.expenses);
+let workouts = loadData(STORAGE.workouts);
+let studySessions = loadData(STORAGE.study);
+let timeEntries = loadData(STORAGE.time);
+let habits = loadData(STORAGE.habits);
+let habitChecks = loadData(STORAGE.habitChecks, {});
+
+/* =========================================
+   NAVIGATION
+========================================= */
+
+const navLinks = document.querySelectorAll(".nav-link");
+const pages = document.querySelectorAll(".page");
+const pageTitle = document.getElementById("pageTitle");
+const sidebar = document.getElementById("sidebar");
+const overlay = document.getElementById("overlay");
+
+function closeSidebar() {
+  sidebar?.classList.remove("open");
+  overlay?.classList.remove("show");
+}
+
+function showPage(pageName) {
+  const target = document.getElementById(pageName);
+  if (!target) return;
+
+  pages.forEach(page => {
+    page.classList.toggle("active-page", page === target);
+  });
+
+  navLinks.forEach(link => {
+    link.classList.toggle("active", link.dataset.page === pageName);
+  });
+
+  const active = [...navLinks].find(
+    link => link.dataset.page === pageName
+  );
+
+  if (pageTitle) {
+    pageTitle.textContent = active
+      ? active.textContent.trim()
+      : "Dashboard";
+  }
+
+  history.replaceState(null, "", `#${pageName}`);
+  closeSidebar();
+}
+
+navLinks.forEach(link => {
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    showPage(link.dataset.page);
+  });
+});
+
+document.querySelectorAll("[data-page-link]").forEach(link => {
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    showPage(link.dataset.pageLink);
+  });
+});
+
+document.getElementById("menuToggle")?.addEventListener("click", () => {
+  sidebar?.classList.add("open");
+  overlay?.classList.add("show");
+});
+
+overlay?.addEventListener("click", closeSidebar);
+
+const initialPage = location.hash.slice(1);
+
+showPage(
+  document.getElementById(initialPage)
+    ? initialPage
+    : "dashboard"
+);
+
+/* =========================================
+   EXPENSE TRACKER
+========================================= */
+
+const expenseForm = document.getElementById("expenseForm");
+
+expenseForm.addEventListener("submit", event => {
+  event.preventDefault();
+
+  const amount = Number(
+    document.getElementById("expenseAmount").value
+  );
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    alert("Enter a valid amount.");
+    return;
+  }
+
+  const item = {
+    id: makeId(),
+    amount,
+    category: document.getElementById("expenseCategory").value,
+    description: document.getElementById("expenseDescription").value.trim(),
+    date: document.getElementById("expenseDate").value
+  };
+
+  expenses.push(item);
+
+  if (!saveData(STORAGE.expenses, expenses)) {
+    expenses.pop();
+    return;
+  }
+
+  expenseForm.reset();
+  setDefaultDates();
+  renderExpenses();
+  refreshDashboard();
+});
+
+function renderExpenses() {
+  const today = todayString();
+  const month = currentMonth();
+
+  const todayAmount = expenses
+    .filter(x => x.date === today)
+    .reduce((total, x) => total + Number(x.amount || 0), 0);
+
+  const monthAmount = expenses
+    .filter(x => String(x.date).startsWith(month))
+    .reduce((total, x) => total + Number(x.amount || 0), 0);
+
+  document.getElementById("todayTotal").textContent = money(todayAmount);
+  document.getElementById("monthTotal").textContent = money(monthAmount);
+
+  const list = document.getElementById("expenseList");
+  list.innerHTML = "";
+
+  if (!expenses.length) {
+    list.innerHTML = '<p class="empty-message">No expenses added yet.</p>';
+    return;
+  }
+
+  [...expenses]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .forEach(item => {
+      const row = document.createElement("div");
+      row.className = "record-item";
+
+      row.innerHTML = `
+        <div class="record-main">
+          <strong>${escapeHTML(item.description || "Expense")}</strong>
+          <span>${escapeHTML(item.category)} · ${escapeHTML(item.date)}</span>
+        </div>
+        <div class="record-actions">
+          <strong class="accent">${money(item.amount)}</strong>
+          <button class="delete-btn" data-delete-expense="${escapeHTML(item.id)}">
+            Delete
+          </button>
+        </div>
+      `;
+
+      list.appendChild(row);
+    });
+
+  list.querySelectorAll("[data-delete-expense]").forEach(button => {
+    button.addEventListener("click", () => {
+      if (!confirm("Delete this expense?")) return;
+
+      removeById(
+        expenses,
+        STORAGE.expenses,
+        button.dataset.deleteExpense,
+        renderExpenses
+      );
+    });
+  });
+}
+
+/* =========================================
+   GYM TRACKER
+========================================= */
+
+const exerciseOptions = {
+  Chest: [
+    "Bench Press",
+    "Incline Bench Press",
+    "Dumbbell Press",
+    "Incline Dumbbell Press",
+    "Cable Fly",
+    "Pec Deck Fly",
+    "Push-ups"
+  ],
+  Back: [
+    "Lat Pulldown",
+    "Pull-ups",
+    "Seated Cable Row",
+    "Bent Over Row",
+    "One Arm Dumbbell Row",
+    "Deadlift"
+  ],
+  Shoulders: [
+    "Shoulder Press",
+    "Dumbbell Shoulder Press",
+    "Lateral Raises",
+    "Front Raises",
+    "Rear Delt Fly",
+    "Face Pulls"
+  ],
+  Arms: [
+    "Barbell Bicep Curl",
+    "Dumbbell Curl",
+    "Hammer Curl",
+    "Preacher Curl",
+    "Tricep Pushdown",
+    "Skull Crushers",
+    "Overhead Tricep Extension"
+  ],
+  Legs: [
+    "Barbell Squat",
+    "Leg Press",
+    "Leg Extension",
+    "Leg Curl",
+    "Romanian Deadlift",
+    "Walking Lunges",
+    "Calf Raises"
+  ],
+  Abs: [
+    "Crunches",
+    "Leg Raises",
+    "Plank",
+    "Cable Crunches"
+  ],
+  "Full Body": [
+    "Burpees",
+    "Thrusters",
+    "Kettlebell Swings"
+  ],
+  Cardio: [
+    "Treadmill",
+    "Cycling",
+    "Skipping",
+    "Stair Climber",
+    "Rowing Machine"
+  ]
+};
+
+const gymMuscle = document.getElementById("gymMuscle");
+const gymExercise = document.getElementById("gymExercise");
+
+gymMuscle.addEventListener("change", () => {
+  const options = exerciseOptions[gymMuscle.value] || [];
+
+  gymExercise.innerHTML =
+    '<option value="">Select exercise</option>' +
+    options.map(name =>
+      `<option value="${escapeHTML(name)}">${escapeHTML(name)}</option>`
+    ).join("");
+});
+
+document.getElementById("gymForm").addEventListener("submit", event => {
+  event.preventDefault();
+
+  const item = {
+    id: makeId(),
+    date: document.getElementById("gymDate").value,
+    muscle: gymMuscle.value,
+    exercise: gymExercise.value,
+    sets: Number(document.getElementById("gymSets").value),
+    reps: Number(document.getElementById("gymReps").value),
+    weight: Number(document.getElementById("gymWeight").value)
+  };
+
+  if (!item.exercise || !item.muscle) {
+    alert("Select a muscle group and exercise.");
+    return;
+  }
+
+  workouts.push(item);
+
+  if (!saveData(STORAGE.workouts, workouts)) {
+    workouts.pop();
+    return;
+  }
+
+  event.target.reset();
+  setDefaultDates();
+
+  gymExercise.innerHTML =
+    '<option value="">Select muscle group first</option>';
+
+  renderWorkouts();
+  refreshDashboard();
+});
+
+function renderWorkouts() {
+  const list = document.getElementById("gymList");
+  list.innerHTML = "";
+
+  if (!workouts.length) {
+    list.innerHTML = '<p class="empty-message">No workouts logged yet.</p>';
+    return;
+  }
+
+  [...workouts]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .forEach(item => {
+      const row = document.createElement("div");
+      row.className = "record-item";
+
+      row.innerHTML = `
+        <div class="record-main">
+          <strong>${escapeHTML(item.exercise)}</strong>
+          <span>${escapeHTML(item.date)} · ${escapeHTML(item.muscle)}</span>
+          <span>
+            ${escapeHTML(item.sets)} sets ×
+            ${escapeHTML(item.reps)} reps ·
+            ${escapeHTML(item.weight)} kg
+          </span>
+        </div>
+        <button class="delete-btn">Delete</button>
+      `;
+
+      row.querySelector("button").addEventListener("click", () => {
+        if (!confirm("Delete this workout?")) return;
+
+        removeById(
+          workouts,
+          STORAGE.workouts,
+          item.id,
+          renderWorkouts
+        );
+      });
+
+      list.appendChild(row);
+    });
+}
+
+/* =========================================
+   STUDY TRACKER
+========================================= */
+
+document.getElementById("studyForm").addEventListener("submit", event => {
+  event.preventDefault();
+
+  const item = {
+    id: makeId(),
+    subject: document.getElementById("studySubject").value.trim(),
+    date: document.getElementById("studyDate").value,
+    minutes: Number(document.getElementById("studyMinutes").value),
+    note: document.getElementById("studyNote").value.trim()
+  };
+
+  if (!item.subject || item.minutes <= 0) return;
+
+  studySessions.push(item);
+
+  if (!saveData(STORAGE.study, studySessions)) {
+    studySessions.pop();
+    return;
+  }
+
+  event.target.reset();
+  setDefaultDates();
+  renderStudy();
+  refreshDashboard();
+});
+
+function renderStudy() {
+  const today = todayString();
+
+  document.getElementById("studyTodayTotal").textContent =
+    hours(sum(studySessions.filter(x => x.date === today), "minutes"));
+
+  document.getElementById("studyAllTotal").textContent =
+    hours(sum(studySessions, "minutes"));
+
+  const list = document.getElementById("studyList");
+  list.innerHTML = "";
+
+  if (!studySessions.length) {
+    list.innerHTML = '<p class="empty-message">No study sessions recorded yet.</p>';
+    return;
+  }
+
+  [...studySessions]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .forEach(item => {
+      const row = document.createElement("div");
+      row.className = "record-item";
+
+      row.innerHTML = `
+        <div class="record-main">
+          <strong>${escapeHTML(item.subject)}</strong>
+          <span>${escapeHTML(item.date)} · ${escapeHTML(item.minutes)} minutes</span>
+          ${item.note ? `<span>${escapeHTML(item.note)}</span>` : ""}
+        </div>
+        <button class="delete-btn">Delete</button>
+      `;
+
+      row.querySelector("button").addEventListener("click", () => {
+        if (!confirm("Delete this study session?")) return;
+
+        removeById(
+          studySessions,
+          STORAGE.study,
+          item.id,
+          renderStudy
+        );
+      });
+
+      list.appendChild(row);
+    });
+}
+
+/* =========================================
+   TIME TRACKER
+========================================= */
+
+document.getElementById("timeForm").addEventListener("submit", event => {
+  event.preventDefault();
+
+  const item = {
+    id: makeId(),
+    activity: document.getElementById("timeActivity").value.trim(),
+    date: document.getElementById("timeDate").value,
+    minutes: Number(document.getElementById("timeMinutes").value)
+  };
+
+  if (!item.activity || item.minutes <= 0) return;
+
+  timeEntries.push(item);
+
+  if (!saveData(STORAGE.time, timeEntries)) {
+    timeEntries.pop();
+    return;
+  }
+
+  event.target.reset();
+  setDefaultDates();
+  renderTime();
+  refreshDashboard();
+});
+
+function renderTime() {
+  const today = todayString();
+
+  document.getElementById("timeTodayTotal").textContent =
+    hours(sum(timeEntries.filter(x => x.date === today), "minutes"));
+
+  document.getElementById("timeAllTotal").textContent =
+    hours(sum(timeEntries, "minutes"));
+
+  const list = document.getElementById("timeList");
+  list.innerHTML = "";
+
+  if (!timeEntries.length) {
+    list.innerHTML = '<p class="empty-message">No activities recorded yet.</p>';
+    return;
+  }
+
+  [...timeEntries]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .forEach(item => {
+      const row = document.createElement("div");
+      row.className = "record-item";
+
+      row.innerHTML = `
+        <div class="record-main">
+          <strong>${escapeHTML(item.activity)}</strong>
+          <span>${escapeHTML(item.date)} · ${escapeHTML(item.minutes)} minutes</span>
+        </div>
+        <button class="delete-btn">Delete</button>
+      `;
+
+      row.querySelector("button").addEventListener("click", () => {
+        if (!confirm("Delete this time entry?")) return;
+
+        removeById(
+          timeEntries,
+          STORAGE.time,
+          item.id,
+          renderTime
+        );
+      });
+
+      list.appendChild(row);
+    });
+}
+
+/* =========================================
+   HABIT TRACKER
+========================================= */
+
+if (!habits.length) {
+  habits = [
+    "Study",
+    "Workout",
+    "Read",
+    "Drink enough water"
+  ].map(name => ({
+    id: makeId(),
+    name
+  }));
+
+  saveData(STORAGE.habits, habits);
+}
+
+function renderHabits() {
+  const key = todayString();
+  const checks = habitChecks[key] || {};
+  const list = document.getElementById("habitList");
+
+  list.innerHTML = "";
+
+  habits.forEach(habit => {
+    const label = document.createElement("label");
+    label.className = "habit-row";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = Boolean(checks[habit.id]);
+
+    checkbox.addEventListener("change", () => {
+      habitChecks[key] = habitChecks[key] || {};
+      habitChecks[key][habit.id] = checkbox.checked;
+
+      if (!saveData(STORAGE.habitChecks, habitChecks)) {
+        checkbox.checked = !checkbox.checked;
+        habitChecks[key][habit.id] = checkbox.checked;
+        return;
+      }
+
+      renderHabits();
+      refreshDashboard();
+    });
+
+    const text = document.createElement("span");
+    text.textContent = habit.name;
+
+    if (checkbox.checked) text.classList.add("done");
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "delete-btn";
+    remove.textContent = "Remove";
+
+    remove.addEventListener("click", () => {
+      if (!confirm(`Remove habit "${habit.name}"?`)) return;
+
+      const previous = habits;
+      habits = habits.filter(x => x.id !== habit.id);
+
+      if (!saveData(STORAGE.habits, habits)) {
+        habits = previous;
+        return;
+      }
+
+      renderHabits();
+      refreshDashboard();
+    });
+
+    label.append(checkbox, text, remove);
+    list.appendChild(label);
+  });
+
+  const completed = habits.filter(h => checks[h.id]).length;
+
+  document.getElementById("habitProgress").textContent =
+    `${completed} of ${habits.length} completed`;
+}
+
+document.getElementById("habitForm").addEventListener("submit", event => {
+  event.preventDefault();
+
+  const name = document.getElementById("habitName").value.trim();
+  if (!name) return;
+
+  const habit = {
+    id: makeId(),
+    name
+  };
+
+  habits.push(habit);
+
+  if (!saveData(STORAGE.habits, habits)) {
+    habits.pop();
+    return;
+  }
+
+  event.target.reset();
+  renderHabits();
+  refreshDashboard();
+});
+
+/* =========================================
+   DASHBOARD AND ANALYTICS
+========================================= */
+
+function refreshDashboard() {
+  const today = todayString();
+  const month = currentMonth();
+
+  const dailyExpenses = expenses
+    .filter(x => x.date === today)
+    .reduce((total, x) => total + Number(x.amount || 0), 0);
+
+  const studyToday = sum(
+    studySessions.filter(x => x.date === today),
+    "minutes"
+  );
+
+  const timeToday = sum(
+    timeEntries.filter(x => x.date === today),
+    "minutes"
+  );
+
+  document.getElementById("dashExpenses").textContent =
+    money(dailyExpenses);
+
+  document.getElementById("dashStudy").textContent =
+    hours(studyToday);
+
+  document.getElementById("dashboardGymStatus").textContent =
+    workouts.some(x => x.date === today) ? "Completed" : "Pending";
+
+  document.getElementById("dashTime").textContent =
+    hours(timeToday);
+
+  // Dashboard habits
+
+  const checks = habitChecks[today] || {};
+  const dashboardHabits = document.getElementById("dashboardHabits");
+
+  dashboardHabits.innerHTML = "";
+
+  habits.forEach(habit => {
+    const line = document.createElement("div");
+    line.className = "dashboard-habit";
+    line.textContent = `${checks[habit.id] ? "✓" : "○"} ${habit.name}`;
+    dashboardHabits.appendChild(line);
+  });
+
+  if (!habits.length) {
+    dashboardHabits.innerHTML =
+      '<p class="empty-message">Add habits to start tracking.</p>';
+  }
+
+  // Recent activity
+
+  const activity = document.getElementById("dashboardActivity");
+
+  const recent = [
+    ...expenses.map(x => ({
+      date: x.date,
+      text: `Expense: ${x.description || x.category}`
+    })),
+    ...workouts.map(x => ({
+      date: x.date,
+      text: `Workout: ${x.exercise}`
+    })),
+    ...studySessions.map(x => ({
+      date: x.date,
+      text: `Study: ${x.subject}`
+    })),
+    ...timeEntries.map(x => ({
+      date: x.date,
+      text: `Time: ${x.activity}`
+    }))
+  ]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, 5);
+
+  activity.innerHTML = recent.length
+    ? recent.map(x => `
+        <div class="activity-row">
+          <span>${escapeHTML(x.text)}</span>
+          <small>${escapeHTML(x.date)}</small>
+        </div>
+      `).join("")
+    : '<p class="empty-message">Your activity will appear here.</p>';
+
+  // Analytics
+
+  const monthExpenses = expenses.filter(
+    x => String(x.date).startsWith(month)
+  );
+
+  document.getElementById("analyticsExpenses").textContent =
+    money(sum(monthExpenses, "amount"));
+
+  document.getElementById("analyticsWorkouts").textContent =
+    String(workouts.length);
+
+  document.getElementById("analyticsStudy").textContent =
+    hours(sum(studySessions, "minutes"));
+
+  document.getElementById("analyticsTime").textContent =
+    hours(sum(timeEntries, "minutes"));
+
+  // Spending by category
+
+  const totals = {};
+
+  monthExpenses.forEach(x => {
+    const category = x.category || "Other";
+    totals[category] =
+      (totals[category] || 0) + Number(x.amount || 0);
+  });
+
+  const categoryBox = document.getElementById("categoryAnalytics");
+
+  const entries = Object.entries(totals)
+    .sort((a, b) => b[1] - a[1]);
+
+  if (!entries.length) {
+    categoryBox.innerHTML =
+      '<p class="empty-message">No spending recorded this month.</p>';
+  } else {
+    const max = Math.max(...entries.map(x => x[1]), 1);
+
+    categoryBox.innerHTML = entries.map(([category, total]) => `
+      <div class="category-row">
+        <div>
+          <span>${escapeHTML(category)}</span>
+          <strong>${money(total)}</strong>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${(total / max) * 100}%"></div>
+        </div>
+      </div>
+    `).join("");
+  }
+}
+
+/* =========================================
+   BACKUP AND RESTORE
+========================================= */
+
+const backupKeys = Object.values(STORAGE);
+const backupStatus = document.getElementById("backupStatus");
+const backupFile = document.getElementById("backupFile");
+
+function getBackupData() {
+  const data = {};
+
+  backupKeys.forEach(key => {
+    const raw = localStorage.getItem(key);
+
+    if (raw === null) {
+      data[key] = key === STORAGE.habitChecks ? {} : [];
+    } else {
+      // Do not create a backup from unreadable data.
+      data[key] = JSON.parse(raw);
+    }
+  });
+
+  return data;
+}
+
+document.getElementById("exportBackup")?.addEventListener("click", () => {
+  try {
+    const backup = {
+      app: "Baby lets Go",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: getBackupData()
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(backup, null, 2)],
+      { type: "application/json" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `baby-lets-go-backup-${todayString()}.json`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    if (backupStatus) {
+      backupStatus.textContent =
+        "Backup downloaded. Keep this file somewhere safe.";
+    }
+  } catch (error) {
+    console.error("Backup export failed:", error);
+
+    if (backupStatus) {
+      backupStatus.textContent =
+        "Could not create backup. Check the browser console.";
+    }
+  }
+});
+
+document.getElementById("importBackup")?.addEventListener("click", async () => {
+  const file = backupFile?.files?.[0];
+
+  if (!file) {
+    if (backupStatus) {
+      backupStatus.textContent = "Choose a backup JSON file first.";
+    }
+    return;
+  }
+
+  try {
+    const backup = JSON.parse(await file.text());
+
+    if (
+      !backup ||
+      backup.app !== "Baby lets Go" ||
+      !backup.data ||
+      typeof backup.data !== "object"
+    ) {
+      throw new Error("This is not a valid Baby lets Go backup.");
+    }
+
+    // Validate every data category before changing anything.
+    for (const key of backupKeys) {
+      const value = backup.data[key];
+
+      const valid = key === STORAGE.habitChecks
+        ? value && typeof value === "object" && !Array.isArray(value)
+        : Array.isArray(value);
+
+      if (!valid) {
+        throw new Error(`Backup has invalid or missing data for ${key}.`);
+      }
+    }
+
+    if (!confirm(
+      "Restore this backup? It will replace the records currently stored in this browser."
+    )) return;
+
+    // Save current data as a safety copy first.
+    const beforeRestore = {
+      app: "Baby lets Go",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: getBackupData()
+    };
+
+    localStorage.setItem(
+      "babyLetsGoPreRestoreBackup",
+      JSON.stringify(beforeRestore)
+    );
+
+    // Save imported data.
+    backupKeys.forEach(key => {
+      localStorage.setItem(key, JSON.stringify(backup.data[key]));
+    });
+
+    alert("Backup restored successfully. The app will reload.");
+    location.reload();
+
+  } catch (error) {
+    console.error("Backup restore failed:", error);
+
+    if (backupStatus) {
+      backupStatus.textContent = `Restore failed: ${error.message}`;
+    } else {
+      alert(`Restore failed: ${error.message}`);
+    }
+  }
+});
+
+/* =========================================
+   INITIALIZE APP
+========================================= */
+
+setDefaultDates();
+
+renderExpenses();
+renderWorkouts();
+renderStudy();
+renderTime();
+renderHabits();
+
+refreshDashboard();
+
+console.log("Baby lets Go is ready!");
+
+
+/* =========================================
+   PWA SERVICE WORKER REGISTRATION
+========================================= */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js")
+      .then(registration => console.log("PWA service worker registered:", registration.scope))
+      .catch(error => console.error("PWA service worker registration failed:", error));
+  });
+}
