@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0b1120">
+  <meta name="theme-color" content="#090f16">
   <meta name="description" content="Your personal dashboard for expenses, gym, study, time and habits.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml">
@@ -284,6 +284,47 @@
         </form>
       </div>
 
+      <div class="panel weight-tracker-panel">
+        <div class="panel-heading">
+          <h2>Body Weight Tracker</h2>
+          <span class="weight-unit">KG</span>
+        </div>
+        <p class="weight-intro">Track your measurements and see your progress over time.</p>
+
+        <div class="weight-stats">
+          <div class="weight-stat-card"><span>Current weight</span><strong id="currentBodyWeight">-- kg</strong></div>
+          <div class="weight-stat-card"><span>Starting weight</span><strong id="startingBodyWeight">-- kg</strong></div>
+          <div class="weight-stat-card"><span>Change</span><strong id="bodyWeightChange">Add your first entry</strong></div>
+          <div class="weight-stat-card"><span>Target weight</span><strong id="bodyWeightTargetSummary">Not set</strong></div>
+        </div>
+
+        <form id="weightForm" class="form-grid weight-form">
+          <div class="form-group">
+            <label for="weightDate">Measurement date</label>
+            <input type="date" id="weightDate" required>
+          </div>
+          <div class="form-group">
+            <label for="bodyWeight">Your weight (kg)</label>
+            <input type="number" id="bodyWeight" min="20" max="500" step="0.1" placeholder="e.g. 82.5" required>
+          </div>
+          <div class="form-group">
+            <label for="targetBodyWeight">Target weight (kg) · optional</label>
+            <input type="number" id="targetBodyWeight" min="20" max="500" step="0.1" placeholder="e.g. 75">
+          </div>
+          <button class="primary-btn" type="submit">+ Save Weight</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Weight Progress</h2>
+        <div id="weightChart" class="weight-chart"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Weight History</h2>
+        <div id="weightHistory" class="record-list"></div>
+      </div>
+
       <div class="panel">
         <h2>Workout History</h2>
         <div id="gymList" class="record-list"></div>
@@ -507,6 +548,25 @@
     </section>
 
   </main>
+
+  <!-- MOBILE PRIMARY NAVIGATION: uses the existing page navigation logic -->
+  <nav class="mobile-nav" aria-label="Main mobile navigation">
+    <a href="#dashboard" class="nav-link active" data-page="dashboard" aria-label="Dashboard">
+      <span class="mobile-nav-icon" aria-hidden="true">⌂</span><span>Home</span>
+    </a>
+    <a href="#expenses" class="nav-link" data-page="expenses" aria-label="Expenses">
+      <span class="mobile-nav-icon" aria-hidden="true">▤</span><span>Expenses</span>
+    </a>
+    <a href="#gym" class="nav-link" data-page="gym" aria-label="Gym">
+      <span class="mobile-nav-icon" aria-hidden="true">◈</span><span>Gym</span>
+    </a>
+    <a href="#habits" class="nav-link" data-page="habits" aria-label="Habits">
+      <span class="mobile-nav-icon" aria-hidden="true">✓</span><span>Habits</span>
+    </a>
+    <a href="#analytics" class="nav-link" data-page="analytics" aria-label="Analytics">
+      <span class="mobile-nav-icon" aria-hidden="true">▥</span><span>Stats</span>
+    </a>
+  </nav>
 </div>
 
 <!-- Supabase JavaScript library -->

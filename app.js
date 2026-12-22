@@ -1,4 +1,3 @@
-
 "use strict";
 
 /* =========================================
@@ -11,7 +10,8 @@ const STORAGE = {
   study: "babyLetsGoStudySessions",
   time: "babyLetsGoTimeEntries",
   habits: "babyLetsGoHabits",
-  habitChecks: "babyLetsGoHabitChecks"
+  habitChecks: "babyLetsGoHabitChecks",
+  weightLogs: "babyLetsGoWeightLogs"
 };
 
 /* =========================================
@@ -94,7 +94,7 @@ function saveData(key, value) {
 }
 
 function setDefaultDates() {
-  ["expenseDate", "gymDate", "studyDate", "timeDate"].forEach(id => {
+  ["expenseDate", "gymDate", "weightDate", "studyDate", "timeDate"].forEach(id => {
     const element = document.getElementById(id);
     if (element && !element.value) element.value = todayString();
   });
@@ -135,6 +135,7 @@ let studySessions = loadData(STORAGE.study);
 let timeEntries = loadData(STORAGE.time);
 let habits = loadData(STORAGE.habits);
 let habitChecks = loadData(STORAGE.habitChecks, {});
+let weightLogs = loadData(STORAGE.weightLogs);
 
 /* =========================================
    NAVIGATION
@@ -461,6 +462,121 @@ function renderWorkouts() {
 
       list.appendChild(row);
     });
+}
+/* =========================================
+   BODY WEIGHT TRACKER
+========================================= */
+
+const weightForm = document.getElementById("weightForm");
+
+if (weightForm) {
+  weightForm.addEventListener("submit", event => {
+    event.preventDefault();
+
+    const date = document.getElementById("weightDate").value;
+    const weightKg = Number(document.getElementById("bodyWeight").value);
+    const targetInput = document.getElementById("targetBodyWeight").value;
+    const previousTarget = [...weightLogs]
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .find(item => Number(item.targetWeight) > 0)?.targetWeight;
+    const targetWeight = targetInput === ""
+      ? (previousTarget ? Number(previousTarget) : null)
+      : Number(targetInput);
+
+    if (!date || !Number.isFinite(weightKg) || weightKg < 20 || weightKg > 500) {
+      alert("Enter a valid body weight between 20 and 500 kg.");
+      return;
+    }
+    if (targetInput !== "" && (!Number.isFinite(targetWeight) || targetWeight < 20 || targetWeight > 500)) {
+      alert("Enter a valid target weight between 20 and 500 kg.");
+      return;
+    }
+
+    const existingIndex = weightLogs.findIndex(item => item.date === date);
+    const entry = { id: existingIndex >= 0 ? weightLogs[existingIndex].id : makeId(), date, weightKg, targetWeight };
+    const previousEntry = existingIndex >= 0 ? weightLogs[existingIndex] : null;
+
+    if (existingIndex >= 0) weightLogs[existingIndex] = entry;
+    else weightLogs.push(entry);
+
+    if (!saveData(STORAGE.weightLogs, weightLogs)) {
+      if (existingIndex >= 0) weightLogs[existingIndex] = previousEntry;
+      else weightLogs.pop();
+      return;
+    }
+
+    weightForm.reset();
+    setDefaultDates();
+    renderWeightTracker();
+  });
+}
+
+function renderWeightTracker() {
+  const currentEl = document.getElementById("currentBodyWeight");
+  const startEl = document.getElementById("startingBodyWeight");
+  const changeEl = document.getElementById("bodyWeightChange");
+  const targetEl = document.getElementById("bodyWeightTargetSummary");
+  const historyEl = document.getElementById("weightHistory");
+  const chartEl = document.getElementById("weightChart");
+  if (!currentEl || !historyEl || !chartEl) return;
+
+  const sorted = [...weightLogs].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  if (!sorted.length) {
+    currentEl.textContent = "-- kg";
+    startEl.textContent = "-- kg";
+    changeEl.textContent = "Add your first entry";
+    targetEl.textContent = "Not set";
+    historyEl.innerHTML = '<p class="empty-message">No weight entries yet. Add your first measurement above.</p>';
+    chartEl.innerHTML = '<div class="weight-chart-empty">Your weight trend will appear here after your first two entries.</div>';
+    return;
+  }
+
+  const first = sorted[0];
+  const latest = sorted[sorted.length - 1];
+  const difference = Number((Number(latest.weightKg) - Number(first.weightKg)).toFixed(1));
+  const target = [...sorted].reverse().find(item => Number(item.targetWeight) > 0)?.targetWeight;
+  currentEl.textContent = `${Number(latest.weightKg).toFixed(1)} kg`;
+  startEl.textContent = `${Number(first.weightKg).toFixed(1)} kg`;
+  changeEl.textContent = difference === 0 ? "No change yet" : `${Math.abs(difference).toFixed(1)} kg ${difference < 0 ? "lost" : "gained"}`;
+  changeEl.className = difference < 0 ? "weight-positive" : difference > 0 ? "weight-negative" : "";
+  targetEl.textContent = target ? `${Number(target).toFixed(1)} kg` : "Not set";
+
+  const values = sorted.slice(-12);
+  if (values.length < 2) {
+    chartEl.innerHTML = '<div class="weight-chart-empty">Add another dated entry to see your weight trend.</div>';
+  } else {
+    const nums = values.map(item => Number(item.weightKg));
+    const min = Math.min(...nums) - 1;
+    const max = Math.max(...nums) + 1;
+    const span = Math.max(max - min, 1);
+    const points = nums.map((value, index) => {
+      const x = 12 + (index * 276 / (nums.length - 1));
+      const y = 92 - ((value - min) / span) * 76;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    chartEl.innerHTML = `<svg viewBox="0 0 300 110" role="img" aria-label="Body weight trend chart"><defs><linearGradient id="weightFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity=".30"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient></defs><polygon points="${points} 288,104 12,104" fill="url(#weightFill)"/><polyline points="${points}" fill="none" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${nums.map((value,index)=>{const x=12+(index*276/(nums.length-1));const y=92-((value-min)/span)*76;return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#0b141c" stroke="#5eead4" stroke-width="2"/>`;}).join("")}</svg><div class="weight-chart-labels"><span>${escapeHTML(values[0].date)}</span><span>${escapeHTML(values[values.length-1].date)}</span></div>`;
+  }
+
+  historyEl.innerHTML = [...sorted].reverse().map(item => `
+    <div class="record-item weight-record">
+      <div class="record-main"><strong>${Number(item.weightKg).toFixed(1)} kg</strong><span>${escapeHTML(item.date)}${item.targetWeight ? ` · Target ${Number(item.targetWeight).toFixed(1)} kg` : ""}</span></div>
+      <button class="delete-btn" data-weight-id="${escapeHTML(item.id)}" type="button">Delete</button>
+    </div>
+  `).join("");
+
+  historyEl.querySelectorAll("[data-weight-id]").forEach(button => {
+    button.addEventListener("click", () => {
+      if (!confirm("Delete this weight entry?")) return;
+      const index = weightLogs.findIndex(item => String(item.id) === button.dataset.weightId);
+      if (index < 0) return;
+      const removed = weightLogs.splice(index, 1)[0];
+      if (!saveData(STORAGE.weightLogs, weightLogs)) {
+        weightLogs.splice(index, 0, removed);
+        return;
+      }
+      renderWeightTracker();
+    });
+  });
 }
 
 /* =========================================
@@ -1004,6 +1120,7 @@ setDefaultDates();
 
 renderExpenses();
 renderWorkouts();
+renderWeightTracker();
 renderStudy();
 renderTime();
 renderHabits();
@@ -1011,7 +1128,6 @@ renderHabits();
 refreshDashboard();
 
 console.log("Baby lets Go is ready!");
-
 
 /* =========================================
    PWA SERVICE WORKER REGISTRATION
@@ -1023,6 +1139,160 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
       .catch(error => console.error("PWA service worker registration failed:", error));
   });
 }
+
+/* =========================================
+   SUPABASE ACCOUNT AUTHENTICATION
+   This section handles login only.
+   It does not change or sync local records.
+========================================= */
+
+(function initializeAccountAuthentication() {
+  const accountState = document.getElementById("accountState");
+  const accountMessage = document.getElementById("accountMessage");
+  const authForms = document.getElementById("authForms");
+  const signedInArea = document.getElementById("signedInArea");
+  const signedInEmail = document.getElementById("signedInEmail");
+  const signInForm = document.getElementById("signInForm");
+  const signUpForm = document.getElementById("signUpForm");
+  const signOutButton = document.getElementById("signOutButton");
+
+  function showMessage(message) {
+    if (accountMessage) accountMessage.textContent = message;
+  }
+
+  function showSignedOut(message) {
+    if (accountState) accountState.textContent = "Not logged in";
+    if (authForms) authForms.hidden = false;
+    if (signedInArea) signedInArea.hidden = true;
+    if (signedInEmail) signedInEmail.textContent = "";
+    if (message) showMessage(message);
+  }
+
+  function showSignedIn(user) {
+    if (accountState) accountState.textContent = "Connected";
+    if (authForms) authForms.hidden = true;
+    if (signedInArea) signedInArea.hidden = false;
+    if (signedInEmail) {
+      signedInEmail.textContent = user.email || "Signed-in user";
+    }
+
+    showMessage(
+      "Your account is connected. Your existing records are still stored locally on this device."
+    );
+  }
+
+  if (
+    !window.supabase ||
+    typeof supabaseClient === "undefined" ||
+    !supabaseClient?.auth
+  ) {
+    showSignedOut(
+      "Supabase could not be loaded. Check your internet connection and supabase-config.js."
+    );
+
+    if (accountState) {
+      accountState.textContent = "Connection unavailable";
+    }
+
+    console.error("Supabase client is unavailable.");
+    return;
+  }
+
+  async function updateAuthUI() {
+    try {
+      const { data, error } = await supabaseClient.auth.getSession();
+
+      if (error) throw error;
+
+      if (data.session?.user) {
+        showSignedIn(data.session.user);
+      } else {
+        showSignedOut("Sign in or create an account to enable cloud sync.");
+      }
+    } catch (error) {
+      console.error("Could not check login status:", error);
+      showSignedOut("Could not check account status. Please refresh.");
+    }
+  }
+
+  signUpForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = document.getElementById("signUpEmail").value.trim();
+    const password = document.getElementById("signUpPassword").value;
+
+    if (password.length < 6) {
+      showMessage("Password must contain at least 6 characters.");
+      return;
+    }
+
+    showMessage("Creating account...");
+
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password
+      });
+
+      if (error) throw error;
+
+      if (data.session?.user) {
+        showSignedIn(data.session.user);
+        showMessage("Account created and signed in.");
+      } else {
+        showMessage("Account created. Check your email to confirm your account, then sign in.");
+      }
+    } catch (error) {
+      console.error("Sign up failed:", error);
+      showMessage(error.message || "Could not create account.");
+    }
+  });
+
+  signInForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = document.getElementById("signInEmail").value.trim();
+    const password = document.getElementById("signInPassword").value;
+
+    showMessage("Signing in...");
+
+    try {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      if (error) throw error;
+
+      showSignedIn(data.user);
+      showMessage("Signed in successfully.");
+    } catch (error) {
+      console.error("Sign in failed:", error);
+      showMessage(error.message || "Could not sign in.");
+    }
+  });
+
+  signOutButton?.addEventListener("click", async () => {
+    showMessage("Signing out...");
+
+    try {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) throw error;
+
+      showSignedOut("You have signed out. Your local data remains on this device.");
+    } catch (error) {
+      console.error("Sign out failed:", error);
+      showMessage(error.message || "Could not sign out.");
+    }
+  });
+
+  supabaseClient.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) showSignedIn(session.user);
+    else showSignedOut("You are signed out.");
+  });
+
+  updateAuthUI();
+})();
 
 /* =========================================
    SUPABASE ACCOUNT AUTHENTICATION
@@ -1322,6 +1592,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     else if (key === STORAGE.time) timeEntries = value;
     else if (key === STORAGE.habits) habits = value;
     else if (key === STORAGE.habitChecks) habitChecks = value;
+    else if (key === STORAGE.weightLogs) weightLogs = value;
   }
 
   function writeLocalValue(key, value) {
