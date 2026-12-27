@@ -1,3 +1,5 @@
+
+
 "use strict";
 
 /* =========================================
@@ -304,7 +306,6 @@ function renderExpenses() {
     });
   });
 }
-
 /* =========================================
    GYM TRACKER
 ========================================= */
@@ -463,6 +464,7 @@ function renderWorkouts() {
       list.appendChild(row);
     });
 }
+
 /* =========================================
    BODY WEIGHT TRACKER
 ========================================= */
@@ -578,7 +580,6 @@ function renderWeightTracker() {
     });
   });
 }
-
 /* =========================================
    STUDY TRACKER
 ========================================= */
@@ -847,8 +848,7 @@ function refreshDashboard() {
   const dailyExpenses = expenses
     .filter(x => x.date === today)
     .reduce((total, x) => total + Number(x.amount || 0), 0);
-
-  const studyToday = sum(
+      const studyToday = sum(
     studySessions.filter(x => x.date === today),
     "minutes"
   );
@@ -1139,161 +1139,6 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
       .catch(error => console.error("PWA service worker registration failed:", error));
   });
 }
-
-/* =========================================
-   SUPABASE ACCOUNT AUTHENTICATION
-   This section handles login only.
-   It does not change or sync local records.
-========================================= */
-
-(function initializeAccountAuthentication() {
-  const accountState = document.getElementById("accountState");
-  const accountMessage = document.getElementById("accountMessage");
-  const authForms = document.getElementById("authForms");
-  const signedInArea = document.getElementById("signedInArea");
-  const signedInEmail = document.getElementById("signedInEmail");
-  const signInForm = document.getElementById("signInForm");
-  const signUpForm = document.getElementById("signUpForm");
-  const signOutButton = document.getElementById("signOutButton");
-
-  function showMessage(message) {
-    if (accountMessage) accountMessage.textContent = message;
-  }
-
-  function showSignedOut(message) {
-    if (accountState) accountState.textContent = "Not logged in";
-    if (authForms) authForms.hidden = false;
-    if (signedInArea) signedInArea.hidden = true;
-    if (signedInEmail) signedInEmail.textContent = "";
-    if (message) showMessage(message);
-  }
-
-  function showSignedIn(user) {
-    if (accountState) accountState.textContent = "Connected";
-    if (authForms) authForms.hidden = true;
-    if (signedInArea) signedInArea.hidden = false;
-    if (signedInEmail) {
-      signedInEmail.textContent = user.email || "Signed-in user";
-    }
-
-    showMessage(
-      "Your account is connected. Your existing records are still stored locally on this device."
-    );
-  }
-
-  if (
-    !window.supabase ||
-    typeof supabaseClient === "undefined" ||
-    !supabaseClient?.auth
-  ) {
-    showSignedOut(
-      "Supabase could not be loaded. Check your internet connection and supabase-config.js."
-    );
-
-    if (accountState) {
-      accountState.textContent = "Connection unavailable";
-    }
-
-    console.error("Supabase client is unavailable.");
-    return;
-  }
-
-  async function updateAuthUI() {
-    try {
-      const { data, error } = await supabaseClient.auth.getSession();
-
-      if (error) throw error;
-
-      if (data.session?.user) {
-        showSignedIn(data.session.user);
-      } else {
-        showSignedOut("Sign in or create an account to enable cloud sync.");
-      }
-    } catch (error) {
-      console.error("Could not check login status:", error);
-      showSignedOut("Could not check account status. Please refresh.");
-    }
-  }
-
-  signUpForm?.addEventListener("submit", async event => {
-    event.preventDefault();
-
-    const email = document.getElementById("signUpEmail").value.trim();
-    const password = document.getElementById("signUpPassword").value;
-
-    if (password.length < 6) {
-      showMessage("Password must contain at least 6 characters.");
-      return;
-    }
-
-    showMessage("Creating account...");
-
-    try {
-      const { data, error } = await supabaseClient.auth.signUp({
-        email,
-        password
-      });
-
-      if (error) throw error;
-
-      if (data.session?.user) {
-        showSignedIn(data.session.user);
-        showMessage("Account created and signed in.");
-      } else {
-        showMessage("Account created. Check your email to confirm your account, then sign in.");
-      }
-    } catch (error) {
-      console.error("Sign up failed:", error);
-      showMessage(error.message || "Could not create account.");
-    }
-  });
-
-  signInForm?.addEventListener("submit", async event => {
-    event.preventDefault();
-
-    const email = document.getElementById("signInEmail").value.trim();
-    const password = document.getElementById("signInPassword").value;
-
-    showMessage("Signing in...");
-
-    try {
-      const { data, error } = await supabaseClient.auth.signInWithPassword({
-        email,
-        password
-      });
-
-      if (error) throw error;
-
-      showSignedIn(data.user);
-      showMessage("Signed in successfully.");
-    } catch (error) {
-      console.error("Sign in failed:", error);
-      showMessage(error.message || "Could not sign in.");
-    }
-  });
-
-  signOutButton?.addEventListener("click", async () => {
-    showMessage("Signing out...");
-
-    try {
-      const { error } = await supabaseClient.auth.signOut();
-      if (error) throw error;
-
-      showSignedOut("You have signed out. Your local data remains on this device.");
-    } catch (error) {
-      console.error("Sign out failed:", error);
-      showMessage(error.message || "Could not sign out.");
-    }
-  });
-
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
-    if (session?.user) showSignedIn(session.user);
-    else showSignedOut("You are signed out.");
-  });
-
-  updateAuthUI();
-})();
-
 /* =========================================
    SUPABASE ACCOUNT AUTHENTICATION
    This section handles login only.
@@ -1491,7 +1336,6 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     });
 
 })();
-
 /* =========================================
    BABY LETS GO - CLOUD DATA SYNC
    Local storage remains the offline-first copy.
@@ -1686,6 +1530,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
 
       renderExpenses();
       renderWorkouts();
+      renderWeightTracker();
       renderStudy();
       renderTime();
       renderHabits();
@@ -1701,8 +1546,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     } catch (error) {
       console.error("Cloud sync failed:", error);
       state.ready = false;
-
-      setStatus(`Sync failed: ${error.message || "Please try again."}`);
+            setStatus(`Sync failed: ${error.message || "Please try again."}`);
 
     } finally {
       state.busy = false;
