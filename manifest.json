@@ -1,11 +1,11 @@
 
 {
-  "id": "./",
+  "id":  "/baby-lets-go/",
   "name": "Baby lets Go",
   "short_name": "Baby lets Go",
   "description": "Your personal dashboard for expenses, gym, study, time and habits.",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/baby-lets-go/",
+  "scope": "/baby-lets-go/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0b1120",
